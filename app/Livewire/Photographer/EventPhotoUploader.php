@@ -150,7 +150,7 @@ class EventPhotoUploader extends Component
         session()->flash('status', "{$pending_photos->count()} foto(s) pendente(s) processada(s).");
     }
 
-    public function delete_photo(int $event_photo_id, FaceRecognitionService $face_recognition_service): void
+    public function delete_photo(int $event_photo_id, FaceRecognitionService $face_recognition_service, PhotoProcessingService $photo_processing_service): void
     {
         $this->authorize('editPhotos', $this->event);
 
@@ -162,11 +162,12 @@ class EventPhotoUploader extends Component
 
         $face_recognition_service->forget_photo($event_photo);
 
-        Storage::disk(config('filesystems.default'))->delete(array_filter([
-            $event_photo->original_path,
-            $event_photo->thumbnail_path,
-            $event_photo->watermarked_path,
-        ]));
+        Storage::disk(config('filesystems.default'))->delete(array_filter([$event_photo->original_path]));
+        $photo_processing_service->delete_unreferenced_variants(
+            $event_photo->event_id,
+            [$event_photo->thumbnail_path, $event_photo->watermarked_path],
+            except_event_photo_id: $event_photo->id,
+        );
 
         $event_photo->delete();
         $this->event->refresh();

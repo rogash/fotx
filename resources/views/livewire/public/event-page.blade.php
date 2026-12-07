@@ -40,7 +40,7 @@
 
                 <div class="order-1 lg:order-2">
                     <div class="aspect-[4/3] overflow-hidden rounded-3xl bg-slate-200 shadow-xl shadow-slate-900/10 ring-1 ring-slate-900/5">
-                        @if ($event->cover_photo?->watermarked_path)
+                        @if ($event->cover_photo?->is_publicly_served())
                             <img src="{{ route('media.photos.watermarked', $event->cover_photo) }}" class="h-full w-full object-cover" alt="Capa do evento {{ $event->name }}">
                         @else
                             <div class="flex h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900">

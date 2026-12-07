@@ -57,7 +57,7 @@ class EventPage extends Component
         ])->layout('layouts.public', [
             'title' => $this->event->name,
             'description' => "Encontre suas fotos do evento {$this->event->name} por selfie ou número e baixe em alta resolução.",
-            'og_image' => $this->event->cover_photo?->watermarked_path
+            'og_image' => $this->event->cover_photo?->is_publicly_served()
                 ? route('media.photos.watermarked', $this->event->cover_photo)
                 : null,
         ]);

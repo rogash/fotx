@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\IndexPhotoFacesJob;
 use App\Models\EventPhoto;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Throwable;
 
 class PhotoProcessingService
@@ -14,9 +15,37 @@ class PhotoProcessingService
     public function process(EventPhoto $event_photo): EventPhoto
     {
         $event_photo->update(['status' => 'processing']);
+        $previous_paths = [$event_photo->thumbnail_path, $event_photo->watermarked_path];
 
         try {
-            $disk = Storage::disk($this->disk_name());
+            $event_photo->update([...$this->build_variants($event_photo), 'status' => 'ready']);
+        } catch (Throwable) {
+            $event_photo->update(['status' => 'failed']);
+        } finally {
+            $event_photo->batch?->refresh_progress();
+        }
+
+        // Fora do try: falha na limpeza ou na indexação facial não deve marcar a foto processada como falha.
+        if ($event_photo->status === 'ready') {
+            $this->delete_unreferenced_variants($event_photo->event_id, $previous_paths);
+            IndexPhotoFacesJob::dispatch($event_photo);
+        }
+
+        return $event_photo->fresh();
+    }
+
+    /**
+     * Gera a miniatura e a versão com marca d'água a partir do original, sem
+     * mexer no status nem na indexação facial.
+     *
+     * @return array{thumbnail_path: string, watermarked_path: string, width: ?int, height: ?int}
+     */
+    public function build_variants(EventPhoto $event_photo): array
+    {
+        $disk = Storage::disk($this->disk_name());
+        $written_paths = [];
+
+        try {
             $source_path = $this->temporary_file('fotx_source_');
             file_put_contents($source_path, $disk->get($event_photo->original_path));
 
@@ -30,34 +59,67 @@ class PhotoProcessingService
             $this->make_thumbnail($source_path, $thumbnail_temp_path, $event_photo->mime_type);
             $this->make_watermark($source_path, $watermarked_temp_path, $event_photo);
 
-            $disk->put($thumbnail_path, fopen($thumbnail_temp_path, 'r'));
-            $disk->put($watermarked_path, fopen($watermarked_temp_path, 'r'));
+            // Com 'throw' => false (padrão do S3), o put devolve false em vez de lançar.
+            foreach ([$thumbnail_path => $thumbnail_temp_path, $watermarked_path => $watermarked_temp_path] as $target_path => $temporary_path) {
+                $disk->put($target_path, fopen($temporary_path, 'r'))
+                    ?: throw new RuntimeException("Não foi possível gravar {$target_path}.");
+                $written_paths[] = $target_path;
+            }
 
-            $event_photo->update([
+            return [
                 'thumbnail_path' => $thumbnail_path,
                 'watermarked_path' => $watermarked_path,
                 'width' => $width,
                 'height' => $height,
-                'status' => 'ready',
-            ]);
-        } catch (Throwable) {
-            $event_photo->update(['status' => 'failed']);
-        } finally {
-            $event_photo->batch?->refresh_progress();
+            ];
+        } catch (Throwable $exception) {
+            // Se só uma das versões foi gravada, a foto continua apontando para as anteriores:
+            // apaga o que ficou pela metade, sem tocar em caminhos que ela ainda usa.
+            $disk->delete(array_diff($written_paths, [$event_photo->thumbnail_path, $event_photo->watermarked_path]));
 
+            throw $exception;
+        } finally {
             foreach ([$source_path ?? null, $thumbnail_temp_path ?? null, $watermarked_temp_path ?? null] as $temporary_path) {
                 if ($temporary_path && file_exists($temporary_path)) {
                     unlink($temporary_path);
                 }
             }
         }
+    }
 
-        // Fora do try: falha na indexação facial não deve marcar a foto processada como falha.
-        if ($event_photo->status === 'ready') {
-            IndexPhotoFacesJob::dispatch($event_photo);
+    /**
+     * As versões antigas eram gravadas pelo nome do arquivo enviado, então duas
+     * fotos com o mesmo nome no evento dividiam (e sobrescreviam) o mesmo arquivo.
+     */
+    public function has_current_variant_paths(EventPhoto $event_photo): bool
+    {
+        return $event_photo->thumbnail_path === $this->variant_path($event_photo, 'thumbnails')
+            && $event_photo->watermarked_path === $this->variant_path($event_photo, 'watermarked');
+    }
+
+    /**
+     * Apaga versões que nenhuma foto do evento usa mais. Fotos antigas com o mesmo
+     * nome de arquivo dividiam o mesmo caminho, então não basta olhar uma foto só.
+     *
+     * @param  array<int, ?string>  $paths
+     */
+    public function delete_unreferenced_variants(int $event_id, array $paths, ?int $except_event_photo_id = null): int
+    {
+        $deleted = 0;
+
+        foreach (array_unique(array_filter($paths)) as $path) {
+            $still_referenced = EventPhoto::query()
+                ->where('event_id', $event_id)
+                ->when($except_event_photo_id, fn ($query) => $query->whereKeyNot($except_event_photo_id))
+                ->where(fn ($query) => $query->where('thumbnail_path', $path)->orWhere('watermarked_path', $path))
+                ->exists();
+
+            if (! $still_referenced && Storage::disk($this->disk_name())->delete($path)) {
+                $deleted++;
+            }
         }
 
-        return $event_photo->fresh();
+        return $deleted;
     }
 
     public function disk_name(): string
@@ -65,22 +127,15 @@ class PhotoProcessingService
         return config('filesystems.default', 'local');
     }
 
+    // O public_id é único por foto; o nome do arquivo enviado se repete entre câmeras e cartões.
     private function variant_path(EventPhoto $event_photo, string $folder): string
     {
-        $basename = pathinfo($event_photo->filename, PATHINFO_FILENAME);
-
-        return "events/{$event_photo->event_id}/{$folder}/{$basename}.jpg";
+        return "events/{$event_photo->event_id}/{$folder}/{$event_photo->public_id}.jpg";
     }
 
     private function make_thumbnail(string $source_path, string $target_path, string $mime_type): void
     {
         $image = $this->open_image($source_path, $mime_type);
-        if (! $image) {
-            copy($source_path, $target_path);
-
-            return;
-        }
-
         $source_width = imagesx($image);
         $source_height = imagesy($image);
         $thumb_width = 420;
@@ -94,12 +149,6 @@ class PhotoProcessingService
     private function make_watermark(string $source_path, string $target_path, EventPhoto $event_photo): void
     {
         $image = $this->open_image($source_path, $event_photo->mime_type);
-        if (! $image) {
-            copy($source_path, $target_path);
-
-            return;
-        }
-
         $watermarked = $this->resized_public_canvas($image);
         $this->apply_tiled_watermark($watermarked, $event_photo);
 
@@ -222,20 +271,26 @@ class PhotoProcessingService
         return file_exists($logo_path) ? imagecreatefrompng($logo_path) : false;
     }
 
+    /**
+     * Falha em vez de publicar uma cópia do original: sem conseguir abrir a imagem
+     * não há como gerar a versão reduzida e com marca d'água.
+     */
     private function open_image(string $path, string $mime_type): mixed
     {
-        return match ($mime_type) {
+        $image = match ($mime_type) {
             'image/jpeg', 'image/jpg' => imagecreatefromjpeg($path),
             'image/png' => imagecreatefrompng($path),
             'image/webp' => imagecreatefromwebp($path),
             default => false,
         };
+
+        return $image ?: throw new RuntimeException("Não foi possível abrir a imagem ({$mime_type}) para gerar as versões públicas.");
     }
 
     private function temporary_file(string $prefix): string
     {
         $path = tempnam(sys_get_temp_dir(), $prefix);
 
-        return $path ?: throw new \RuntimeException('Não foi possível criar arquivo temporário.');
+        return $path ?: throw new RuntimeException('Não foi possível criar arquivo temporário.');
     }
 }
