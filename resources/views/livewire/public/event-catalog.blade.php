@@ -45,7 +45,7 @@
                             class="group overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-900/5"
                         >
                             <div class="aspect-[4/3] overflow-hidden bg-slate-200">
-                                @if ($event->cover_photo?->watermarked_path)
+                                @if ($event->cover_photo?->is_publicly_served())
                                     <img src="{{ route('media.photos.watermarked', $event->cover_photo) }}" class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]" alt="Capa do evento {{ $event->name }}" loading="lazy">
                                 @else
                                     <div class="flex h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900">

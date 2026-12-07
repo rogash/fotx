@@ -23,6 +23,14 @@ class EventPhoto extends Model
         });
     }
 
+    /**
+     * Mesma regra do MediaController: só foto pronta e com versão pública é servida.
+     */
+    public function is_publicly_served(): bool
+    {
+        return $this->status === 'ready' && filled($this->watermarked_path);
+    }
+
     public function getRouteKeyName(): string
     {
         return 'public_id';
