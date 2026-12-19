@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
+use App\Mail\OrderPaidMail;
 use App\Models\Order;
 use App\Services\EventAnalyticsService;
 use App\Services\Payments\MercadoPagoPaymentGateway;
@@ -11,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class PaymentController extends Controller
 {
@@ -63,11 +65,11 @@ class PaymentController extends Controller
     // Idempotente: notificações repetidas não reaprovam o pedido nem duplicam métricas.
     private function confirm_payment(Order $order, ?string $payment_reference, string $source, EventAnalyticsService $analytics): void
     {
-        DB::transaction(function () use ($order, $payment_reference, $source, $analytics): void {
+        $newly_paid_order = DB::transaction(function () use ($order, $payment_reference, $source, $analytics): ?Order {
             $locked_order = Order::query()->lockForUpdate()->findOrFail($order->id);
 
             if ($locked_order->status === 'paid') {
-                return;
+                return null;
             }
 
             $locked_order->mark_as_paid($payment_reference);
@@ -82,7 +84,14 @@ class PaymentController extends Controller
                     'items_count' => $locked_order->items()->count(),
                 ],
             );
+
+            return $locked_order;
         });
+
+        // Fora da transação e só na primeira confirmação: webhook repetido não reenvia.
+        if ($newly_paid_order) {
+            Mail::to($newly_paid_order->buyer_email)->queue(new OrderPaidMail($newly_paid_order));
+        }
     }
 
     private function authorize_token(Order $order, string $download_token): void

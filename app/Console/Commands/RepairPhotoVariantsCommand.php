@@ -12,7 +12,8 @@ class RepairPhotoVariantsCommand extends Command
 {
     protected $signature = 'fotx:repair-photo-variants
         {event? : ID ou slug do evento (padrão: todos)}
-        {--dry-run : Apenas mostra quantas fotos seriam regeradas}';
+        {--dry-run : Apenas mostra quantas fotos seriam regeradas}
+        {--all : Regera também as fotos já no caminho atual (ex.: miniaturas antigas sem marca d\'água)}';
 
     protected $description = 'Regera miniaturas e versões com marca d\'água gravadas pelo nome do arquivo, que podiam se sobrescrever.';
 
@@ -45,7 +46,7 @@ class RepairPhotoVariantsCommand extends Command
 
         $query->chunkById(200, function ($event_photos) use ($photo_processing_service, &$repaired, &$failed, &$pending, &$deleted_files): void {
             foreach ($event_photos as $event_photo) {
-                if ($photo_processing_service->has_current_variant_paths($event_photo)) {
+                if (! $this->option('all') && $photo_processing_service->has_current_variant_paths($event_photo)) {
                     continue;
                 }
 
@@ -78,7 +79,7 @@ class RepairPhotoVariantsCommand extends Command
         });
 
         if ($this->option('dry-run')) {
-            $this->info("Fotos com versões no caminho antigo: {$pending}");
+            $this->info($this->option('all') ? "Fotos que seriam regeradas: {$pending}" : "Fotos com versões no caminho antigo: {$pending}");
 
             return self::SUCCESS;
         }

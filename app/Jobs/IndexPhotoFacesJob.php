@@ -20,6 +20,11 @@ class IndexPhotoFacesJob implements ShouldQueue
 
     public function handle(FaceRecognitionService $face_recognition_service): void
     {
+        // A chave de menores pode ter sido ligada depois que o job entrou na fila.
+        if (! $this->event_photo->event->face_search_enabled()) {
+            return;
+        }
+
         $face_recognition_service->index_photo($this->event_photo);
     }
 }

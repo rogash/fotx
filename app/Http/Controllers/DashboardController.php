@@ -15,20 +15,21 @@ class DashboardController extends Controller
         $user = Auth::user();
 
         if (! $user->is_photographer()) {
+            $customer_orders = Order::query()->where('buyer_email', $user->email)->where('status', 'paid');
+
             return view('dashboard', [
                 'role' => 'customer',
+                // Só eventos da vitrine: os demais circulam apenas por link ou código.
                 'featured_events' => Event::query()
-                    ->where('status', 'published')
+                    ->inCatalog()
                     ->latest()
                     ->limit(3)
                     ->get(),
-                'customer_orders' => Order::query()
-                    ->with('event')
-                    ->where('buyer_email', $user->email)
-                    ->latest()
-                    ->limit(5)
-                    ->get(),
-                'customer_orders_count' => Order::query()->where('buyer_email', $user->email)->count(),
+                // Mesma regra de Minhas compras: pedidos achados pelo e-mail só com o e-mail confirmado.
+                'customer_orders' => $user->hasVerifiedEmail()
+                    ? $customer_orders->clone()->with('event')->latest()->limit(5)->get()
+                    : collect(),
+                'customer_orders_count' => $user->hasVerifiedEmail() ? $customer_orders->clone()->count() : 0,
             ]);
         }
 

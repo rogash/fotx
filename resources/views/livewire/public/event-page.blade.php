@@ -10,7 +10,11 @@
                     </p>
                     <h1 class="mt-3 text-4xl font-bold tracking-tight text-slate-950 sm:text-5xl">{{ $event->name }}</h1>
                     <p class="mt-4 max-w-xl text-lg leading-8 text-slate-600">
-                        Encontre suas fotos em segundos: envie uma selfie ou busque pelo seu número e baixe em alta resolução.
+                        @if ($event->face_search_enabled())
+                            Encontre suas fotos em segundos: envie uma selfie ou busque pelo seu número e baixe em alta resolução.
+                        @else
+                            Busque pelo número ou nome cadastrado pelo fotógrafo e baixe suas fotos em alta resolução.
+                        @endif
                     </p>
 
                     <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-slate-600">

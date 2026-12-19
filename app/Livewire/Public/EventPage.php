@@ -4,6 +4,7 @@ namespace App\Livewire\Public;
 
 use App\Models\Event;
 use App\Services\EventAnalyticsService;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
 class EventPage extends Component
@@ -11,6 +12,8 @@ class EventPage extends Component
     public Event $event;
 
     public bool $is_available = false;
+
+    public string $access_code = '';
 
     public function mount(string $slug): void
     {
@@ -42,11 +45,42 @@ class EventPage extends Component
         }
     }
 
+    public function unlock(): void
+    {
+        $this->validate(['access_code' => ['required', 'string', 'max:40']]);
+
+        $key = 'event-access:'.$this->event->id.':'.sha1((string) request()->ip());
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $this->addError('access_code', 'Muitas tentativas. Tente novamente em '.RateLimiter::availableIn($key).' segundos.');
+
+            return;
+        }
+
+        if (! $this->event->unlock_with($this->access_code)) {
+            RateLimiter::hit($key, 10 * 60);
+            $this->addError('access_code', 'Código incorreto. Confira o código que você recebeu da escola ou do fotógrafo.');
+
+            return;
+        }
+
+        RateLimiter::clear($key);
+        $this->reset('access_code');
+    }
+
     public function render()
     {
+        // Evento com menores ou com código não deve aparecer em buscadores.
+        $noindex = $this->event->has_minors || $this->event->requires_access_code();
+
         if (! $this->is_available) {
             return view('livewire.public.event-unavailable')
-                ->layout('layouts.public', ['title' => $this->event->name]);
+                ->layout('layouts.public', ['title' => $this->event->name, 'noindex' => $noindex]);
+        }
+
+        if (! $this->event->is_unlocked_for_session()) {
+            return view('livewire.public.event-locked')
+                ->layout('layouts.public', ['title' => $this->event->name, 'noindex' => true]);
         }
 
         $photos_count = $this->event->ready_photos()->count();
@@ -56,10 +90,13 @@ class EventPage extends Component
             'discount_tiers' => config('fotx.cart_volume_discounts', []),
         ])->layout('layouts.public', [
             'title' => $this->event->name,
-            'description' => "Encontre suas fotos do evento {$this->event->name} por selfie ou número e baixe em alta resolução.",
-            'og_image' => $this->event->cover_photo?->is_publicly_served()
+            'description' => $this->event->face_search_enabled()
+                ? "Encontre suas fotos do evento {$this->event->name} por selfie ou número e baixe em alta resolução."
+                : "Encontre suas fotos do evento {$this->event->name} pelo número ou nome e baixe em alta resolução.",
+            'og_image' => ! $noindex && $this->event->cover_photo?->is_publicly_served()
                 ? route('media.photos.watermarked', $this->event->cover_photo)
                 : null,
+            'noindex' => $noindex,
         ]);
     }
 }

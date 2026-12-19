@@ -1,5 +1,6 @@
 <div class="{{ $cart_count > 0 ? 'pb-28' : '' }}">
     <div class="fotx-card overflow-hidden p-0">
+        @if ($event->face_search_enabled())
         <div class="grid grid-cols-2 border-b border-slate-200/80 p-1.5" role="tablist">
             @foreach (['selfie' => 'Buscar por selfie', 'text' => 'Número ou nome'] as $mode => $label)
                 <button
@@ -13,6 +14,7 @@
                 </button>
             @endforeach
         </div>
+        @endif
 
         @if ($search_mode === 'selfie')
             <form wire:submit="search" class="grid gap-6 p-5 sm:p-6 md:grid-cols-[auto_1fr] md:items-center">
