@@ -8,6 +8,16 @@
 
     <div class="py-10">
         <div class="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+            @if ($orders === null)
+                <div class="rounded-2xl bg-white p-8 shadow-xs ring-1 ring-slate-200">
+                    <p class="text-base font-semibold text-slate-900">Confirme seu e-mail para ver suas compras</p>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">
+                        Mostramos aqui os pedidos feitos com o e-mail desta conta. Para proteger suas fotos, precisamos confirmar que o e-mail é seu.
+                        Enquanto isso, você também pode baixar as fotos pelo link que aparece ao concluir a compra.
+                    </p>
+                    <a href="{{ route('verification.notice') }}" class="mt-5 inline-flex rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800">Confirmar meu e-mail</a>
+                </div>
+            @else
             <div class="space-y-4">
                 @forelse ($orders as $order)
                     <a href="{{ route('orders.downloads', [$order, $order->download_token]) }}" class="block rounded-2xl bg-white p-6 shadow-xs ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md">
@@ -28,6 +38,7 @@
             </div>
 
             <div class="mt-8">{{ $orders->links() }}</div>
+            @endif
         </div>
     </div>
 </x-app-layout>

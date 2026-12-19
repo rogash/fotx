@@ -35,6 +35,7 @@
         </div>
         <p wire:loading wire:target="photos,upload_photos" class="mt-3 text-sm text-slate-500">Processando envio...</p>
         @if (session('status')) <p class="mt-3 text-sm font-medium text-emerald-700">{{ session('status') }}</p> @endif
+        @error('delete_photo') <p class="mt-3 text-sm font-medium text-red-600">{{ $message }}</p> @enderror
     </form>
 
     <form wire:submit="import_metadata_csv" class="rounded-2xl bg-white p-6 shadow-xs ring-1 ring-slate-200">
