@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
 use App\Mail\OrderPaidMail;
+use App\Mail\PaidCancelledOrderAlertMail;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\EventAnalyticsService;
 use App\Services\Payments\MercadoPagoPaymentGateway;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -66,7 +69,9 @@ class PaymentController extends Controller
     // Idempotente: notificações repetidas não reaprovam o pedido nem duplicam métricas.
     private function confirm_payment(Order $order, ?string $payment_reference, string $source, EventAnalyticsService $analytics): void
     {
-        $newly_paid_order = DB::transaction(function () use ($order, $payment_reference, $source, $analytics): ?Order {
+        $paid_cancelled_order = false;
+
+        $newly_paid_order = DB::transaction(function () use ($order, $payment_reference, $source, $analytics, &$paid_cancelled_order): ?Order {
             $locked_order = Order::query()->lockForUpdate()->findOrFail($order->id);
 
             if ($locked_order->status === 'paid') {
@@ -81,6 +86,7 @@ class PaymentController extends Controller
                     'payment_reference' => $payment_reference,
                     'source' => $source,
                 ]);
+                $paid_cancelled_order = true;
 
                 return null;
             }
@@ -110,6 +116,36 @@ class PaymentController extends Controller
             } catch (Throwable $exception) {
                 report($exception);
             }
+        }
+
+        if ($paid_cancelled_order) {
+            $this->alert_paid_cancelled_order($order, $payment_reference);
+        }
+    }
+
+    /**
+     * Avisa os administradores por e-mail: o comprador pagou e não vai receber fotos, então
+     * o estorno precisa ser feito rápido. O Mercado Pago reenvia a notificação, por isso
+     * cada pagamento gera um único alerta.
+     */
+    private function alert_paid_cancelled_order(Order $order, ?string $payment_reference): void
+    {
+        try {
+            if (! Cache::add("alert:paid-cancelled-order:{$order->id}:{$payment_reference}", true, now()->addDays(30))) {
+                return;
+            }
+
+            $admin_emails = User::query()->where('role', 'admin')->pluck('email');
+
+            if ($admin_emails->isEmpty()) {
+                Log::error('Nenhum administrador para receber o alerta de pagamento de pedido cancelado.', ['order_id' => $order->id]);
+
+                return;
+            }
+
+            Mail::to($admin_emails->all())->queue(new PaidCancelledOrderAlertMail($order->fresh(), $payment_reference));
+        } catch (Throwable $exception) {
+            report($exception);
         }
     }
 
