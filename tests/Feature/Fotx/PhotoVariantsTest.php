@@ -6,6 +6,7 @@ use App\Jobs\IndexPhotoFacesJob;
 use App\Livewire\Photographer\EventPhotoUploader;
 use App\Models\Event;
 use App\Models\EventPhoto;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\PhotoProcessingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -78,6 +79,33 @@ class PhotoVariantsTest extends TestCase
 
         Storage::disk('local')->assertMissing([$removed->thumbnail_path, $removed->watermarked_path]);
         Storage::disk('local')->assertExists([$kept->thumbnail_path, $kept->watermarked_path]);
+    }
+
+    public function test_photo_in_an_order_cannot_be_deleted(): void
+    {
+        $photographer = User::factory()->create(['role' => 'photographer']);
+        $event = Event::factory()->create(['user_id' => $photographer->id]);
+        $photo = $this->legacy_photo($event, 900, 600);
+        Storage::disk('local')->put($photo->watermarked_path, 'vendida');
+        $order = Order::query()->create([
+            'event_id' => $event->id,
+            'buyer_email' => 'cliente@fotx.test',
+            'total_amount' => 20,
+            'status' => 'paid',
+            'payment_provider' => 'mock',
+            'payment_reference' => 'MOCK-PREF-123',
+        ]);
+        $order->items()->create(['event_photo_id' => $photo->id, 'price' => 20]);
+
+        Livewire::actingAs($photographer)
+            ->test(EventPhotoUploader::class, ['event' => $event])
+            ->call('delete_photo', $photo->id)
+            ->assertHasErrors('delete_photo')
+            ->assertSee('Esta foto está em um pedido e não pode ser removida.');
+
+        $this->assertModelExists($photo);
+        $this->assertSame(1, $order->items()->count());
+        Storage::disk('local')->assertExists([$photo->original_path, $photo->watermarked_path]);
     }
 
     /**

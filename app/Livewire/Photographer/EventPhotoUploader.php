@@ -156,6 +156,16 @@ class EventPhotoUploader extends Component
 
         $event_photo = $this->event->photos()->findOrFail($event_photo_id);
 
+        // order_items apaga em cascata com a foto: excluir uma foto já pedida tiraria o
+        // item de um pedido pago (ou que ainda pode ser pago) e o download do comprador.
+        if ($event_photo->order_items()->exists()) {
+            $this->addError('delete_photo', 'Esta foto está em um pedido e não pode ser removida.');
+
+            return;
+        }
+
+        $this->resetErrorBag('delete_photo');
+
         if ($this->event->cover_photo_id === $event_photo->id) {
             $this->event->update(['cover_photo_id' => null]);
         }
