@@ -6,6 +6,8 @@ use App\Livewire\Photographer\EventForm;
 use App\Livewire\Photographer\EventPhotoUploader;
 use App\Livewire\Public\Checkout;
 use App\Livewire\Public\SelfieSearch;
+use App\Mail\OrderPaidMail;
+use App\Mail\PaidCancelledOrderAlertMail;
 use App\Models\Event;
 use App\Models\EventPhoto;
 use App\Models\FaceSearch;
@@ -20,6 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
@@ -396,7 +399,47 @@ class FotxMvpTest extends TestCase
 
         $this->assertSame('cancelled', $order->refresh()->status);
         $this->assertNull($order->paid_at);
-        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'pedido cancelado'))->once();
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'estornar pelo painel'))->once();
+    }
+
+    public function test_paid_cancelled_order_alerts_admins_once_per_payment(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => 'admin', 'email' => 'admin@fotx.test']);
+        User::factory()->create(['role' => 'photographer', 'email' => 'fotografo@fotx.test']);
+        $this->configure_mercado_pago();
+        $order = $this->create_mercado_pago_order(63.75);
+        $order->update(['status' => 'cancelled']);
+        $this->fake_mercado_pago_payment($order, ['transaction_amount' => 63.75]);
+
+        $this->send_mercado_pago_webhook('987654')->assertOk();
+        $this->send_mercado_pago_webhook('987654')->assertOk();
+
+        Mail::assertQueued(PaidCancelledOrderAlertMail::class, 1);
+        Mail::assertQueued(PaidCancelledOrderAlertMail::class, fn (PaidCancelledOrderAlertMail $mail): bool => $mail->hasTo($admin->email)
+            && ! $mail->hasTo('fotografo@fotx.test')
+            && $mail->payment_reference === '987654'
+            && $mail->order->is($order));
+        Mail::assertNotQueued(OrderPaidMail::class);
+
+        $rendered = (new PaidCancelledOrderAlertMail($order->fresh(), '987654'))->render();
+        $this->assertStringContainsString((string) $order->public_id, $rendered);
+        $this->assertStringContainsString('987654', $rendered);
+    }
+
+    public function test_paid_cancelled_order_without_admins_only_logs(): void
+    {
+        Mail::fake();
+        $this->configure_mercado_pago();
+        $order = $this->create_mercado_pago_order(63.75);
+        $order->update(['status' => 'cancelled']);
+        $this->fake_mercado_pago_payment($order, ['transaction_amount' => 63.75]);
+        Log::spy();
+
+        $this->send_mercado_pago_webhook('987654')->assertOk();
+
+        Mail::assertNothingQueued();
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'Nenhum administrador'))->once();
     }
 
     public function test_checkout_keeps_cart_and_creates_no_order_when_gateway_fails(): void
