@@ -13,11 +13,13 @@ use App\Models\Order;
 use App\Models\PhotoBatch;
 use App\Models\User;
 use App\Services\CartService;
+use App\Services\Payments\MercadoPagoPaymentGateway;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
@@ -361,6 +363,40 @@ class FotxMvpTest extends TestCase
             && $request['items'][0]['quantity'] === 1
             && $request['items'][0]['unit_price'] === 63.75
             && $request['external_reference'] === $order->public_id);
+    }
+
+    public function test_mercado_pago_preference_expires_and_excludes_boleto(): void
+    {
+        $this->travelTo(now()->setDateTime(2026, 12, 20, 10, 0, 0));
+        config(['fotx.payment_expiration_hours' => 24]);
+        $this->configure_mercado_pago();
+        Http::fake([
+            'api.mercadopago.com/checkout/preferences' => Http::response(['id' => 'PREF-123', 'init_point' => 'https://mercadopago.test/checkout']),
+        ]);
+        $order = $this->create_mercado_pago_order(20);
+
+        app(MercadoPagoPaymentGateway::class)->create_checkout($order);
+
+        $expected_expiration = now()->addDay()->format('Y-m-d\TH:i:s.vP');
+        Http::assertSent(fn ($request): bool => $request['expires'] === true
+            && $request['expiration_date_to'] === $expected_expiration
+            && $request['date_of_expiration'] === $expected_expiration
+            && $request['payment_methods']['excluded_payment_types'] === [['id' => 'ticket']]);
+    }
+
+    public function test_mercado_pago_webhook_does_not_pay_a_cancelled_order(): void
+    {
+        $this->configure_mercado_pago();
+        $order = $this->create_mercado_pago_order(63.75);
+        $order->update(['status' => 'cancelled']);
+        $this->fake_mercado_pago_payment($order, ['transaction_amount' => 63.75]);
+        Log::spy();
+
+        $this->send_mercado_pago_webhook('987654')->assertOk();
+
+        $this->assertSame('cancelled', $order->refresh()->status);
+        $this->assertNull($order->paid_at);
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'pedido cancelado'))->once();
     }
 
     public function test_checkout_keeps_cart_and_creates_no_order_when_gateway_fails(): void

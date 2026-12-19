@@ -23,8 +23,8 @@ class EventClosureService
 {
     private const CHUNK_SIZE = 200;
 
-    // Pedido pendente mais novo que isso ainda pode ser pago (Pix em aberto): as fotos dele ficam.
-    private const PENDING_ORDER_GRACE_HOURS = 48;
+    // Pedido pendente dentro do prazo de pagamento (mais uma margem) ainda pode ser pago: as fotos dele ficam.
+    private const PENDING_ORDER_MARGIN_HOURS = 24;
 
     public function __construct(
         private FaceRecognitionService $face_recognition_service,
@@ -37,7 +37,7 @@ class EventClosureService
     public function close(Event $event): array
     {
         $this->take_offline($event);
-        $pending_cutoff = now()->subHours(self::PENDING_ORDER_GRACE_HOURS);
+        $pending_cutoff = now()->subHours(config('fotx.payment_expiration_hours', 24) + self::PENDING_ORDER_MARGIN_HOURS);
 
         // Pedidos abandonados não seguram as fotos para sempre.
         $event->orders()->where('status', 'pending')->where('created_at', '<', $pending_cutoff)->update(['status' => 'cancelled']);

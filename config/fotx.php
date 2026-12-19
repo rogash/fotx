@@ -23,6 +23,8 @@ return [
     'mercado_pago_public_key' => env('MERCADO_PAGO_PUBLIC_KEY'),
     'mercado_pago_integrator_id' => env('MERCADO_PAGO_INTEGRATOR_ID'),
     'mercado_pago_webhook_secret' => env('MERCADO_PAGO_WEBHOOK_SECRET'),
+    // Prazo para pagar (link e Pix). O encerramento do evento só cancela pendentes mais velhos que isso + 24 h.
+    'payment_expiration_hours' => (int) env('PAYMENT_EXPIRATION_HOURS', 24),
     'cart_volume_discounts' => [
         3 => 0.15,
         5 => 0.20,

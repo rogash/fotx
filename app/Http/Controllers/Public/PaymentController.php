@@ -73,6 +73,18 @@ class PaymentController extends Controller
                 return null;
             }
 
+            // Pedido cancelado (evento encerrado) pode ter perdido as fotos: não vira pago.
+            // O pagamento precisa ser estornado pelo painel do Mercado Pago.
+            if ($locked_order->status === 'cancelled') {
+                Log::error('Pagamento aprovado para pedido cancelado: estornar pelo painel do Mercado Pago.', [
+                    'order_id' => $locked_order->id,
+                    'payment_reference' => $payment_reference,
+                    'source' => $source,
+                ]);
+
+                return null;
+            }
+
             $locked_order->mark_as_paid($payment_reference);
 
             $analytics->record(
