@@ -16,6 +16,7 @@ class MercadoPagoPaymentGateway implements PaymentGateway
     public function create_checkout(Order $order): PaymentCheckoutData
     {
         $order->loadMissing(['event', 'items']);
+        $expires_at = now()->addHours(config('fotx.payment_expiration_hours', 24));
 
         // Um único item com o total do pedido garante que o desconto por volume
         // seja cobrado exatamente como exibido no carrinho.
@@ -39,6 +40,15 @@ class MercadoPagoPaymentGateway implements PaymentGateway
                 'failure' => route('orders.pending', [$order, $order->download_token]),
             ],
             'auto_return' => 'approved',
+            // Com prazo, um Pix pago depois do encerramento do evento é estornado pelo próprio
+            // Mercado Pago. Boleto sai: compensa em dias e não cabe nesse prazo.
+            'expires' => true,
+            'expiration_date_from' => now()->format('Y-m-d\TH:i:s.vP'),
+            'expiration_date_to' => $expires_at->format('Y-m-d\TH:i:s.vP'),
+            'date_of_expiration' => $expires_at->format('Y-m-d\TH:i:s.vP'),
+            'payment_methods' => [
+                'excluded_payment_types' => [['id' => 'ticket']],
+            ],
         ]);
 
         if ($response->failed()) {
