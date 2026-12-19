@@ -46,7 +46,9 @@ class RepairPhotoVariantsCommand extends Command
 
         $query->chunkById(200, function ($event_photos) use ($photo_processing_service, &$repaired, &$failed, &$pending, &$deleted_files): void {
             foreach ($event_photos as $event_photo) {
-                if (! $this->option('all') && $photo_processing_service->has_current_variant_paths($event_photo)) {
+                $is_current = $photo_processing_service->has_current_variant_paths($event_photo);
+
+                if (! $this->option('all') && $is_current) {
                     continue;
                 }
 
@@ -61,6 +63,15 @@ class RepairPhotoVariantsCommand extends Command
                 try {
                     $event_photo->update($photo_processing_service->build_variants($event_photo));
                 } catch (Throwable $exception) {
+                    // Foto já no caminho atual (só --all) continua com as versões boas que tinha.
+                    if ($is_current) {
+                        report($exception);
+                        $this->warn("Foto {$event_photo->public_id} não regerada: {$exception->getMessage()}");
+                        $failed++;
+
+                        continue;
+                    }
+
                     // A versão antiga pode ser a cópia do original sem marca d'água ou a foto de
                     // outra pessoa com o mesmo nome de arquivo: a foto sai do ar até ser revista.
                     // Os arquivos antigos ficam, porque outra foto ainda pode usá-los.
@@ -88,7 +99,7 @@ class RepairPhotoVariantsCommand extends Command
         $this->info("Arquivos antigos removidos: {$deleted_files}");
 
         if ($failed > 0) {
-            $this->warn("Fotos com falha, tiradas do ar (status failed): {$failed}");
+            $this->warn("Fotos com falha: {$failed} (veja os avisos acima)");
 
             return self::FAILURE;
         }

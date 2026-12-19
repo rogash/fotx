@@ -2,16 +2,19 @@
 
 namespace Tests\Feature\Fotx;
 
+use App\Livewire\Public\Checkout;
 use App\Models\Event;
 use App\Models\EventPhoto;
 use App\Models\FaceSearch;
 use App\Models\Order;
 use App\Models\PhotoFace;
 use App\Models\User;
+use App\Services\CartService;
 use App\Services\EventClosureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class EventClosureTest extends TestCase
@@ -47,7 +50,7 @@ class EventClosureTest extends TestCase
             ->post(route('events.close', $event))
             ->assertRedirect(route('events.show', $event))
             ->assertSessionHas('status', fn (string $status) => str_contains($status, '1 foto(s) não vendida(s) apagada(s)')
-                && str_contains($status, '1 foto(s) vendida(s) mantida(s)'));
+                && str_contains($status, '1 foto(s) mantida(s)'));
 
         $event->refresh();
         $this->assertSame('archived', $event->status);
@@ -170,6 +173,55 @@ class EventClosureTest extends TestCase
             'payment_reference' => 'MOCK-PREF-'.$event_photo->id,
         ]);
         $order->items()->create(['event_photo_id' => $event_photo->id, 'price' => 20]);
+
+        return $order;
+    }
+
+    public function test_closing_cancels_abandoned_pending_orders_and_keeps_photos_of_recent_ones(): void
+    {
+        $photographer = User::factory()->create(['role' => 'photographer']);
+        $event = Event::factory()->create(['user_id' => $photographer->id, 'status' => 'published']);
+        $abandoned_photo = $this->photo_with_files($event);
+        $recent_photo = $this->photo_with_files($event);
+        $abandoned = $this->pending_order($event, $abandoned_photo, now()->subDays(5));
+        $recent = $this->pending_order($event, $recent_photo, now()->subHour());
+
+        $this->actingAs($photographer)->post(route('events.close', $event))->assertRedirect();
+
+        $this->assertSame('cancelled', $abandoned->fresh()->status);
+        $this->assertModelMissing($abandoned_photo);
+        $this->assertSame('pending', $recent->fresh()->status);
+        $this->assertModelExists($recent_photo);
+        Storage::disk('local')->assertExists($recent_photo->original_path);
+    }
+
+    public function test_checkout_refuses_photos_of_a_closed_event(): void
+    {
+        $event = Event::factory()->create(['status' => 'published']);
+        $photo = $this->photo_with_files($event);
+        app(CartService::class)->add_photo($photo->load('event'));
+        $event->update(['status' => 'archived', 'closed_at' => now()]);
+
+        Livewire::test(Checkout::class)
+            ->set('buyer_email', 'cliente@fotx.test')
+            ->call('start_payment')
+            ->assertHasErrors('payment');
+
+        $this->assertSame(0, Order::query()->count());
+    }
+
+    private function pending_order(Event $event, EventPhoto $photo, $created_at): Order
+    {
+        $order = Order::query()->create([
+            'event_id' => $event->id,
+            'buyer_email' => 'cliente@fotx.test',
+            'total_amount' => 20,
+            'status' => 'pending',
+            'payment_provider' => 'mock',
+            'payment_reference' => 'MOCK-PENDENTE-'.$photo->id,
+        ]);
+        $order->items()->create(['event_photo_id' => $photo->id, 'price' => 20]);
+        $order->forceFill(['created_at' => $created_at])->save();
 
         return $order;
     }

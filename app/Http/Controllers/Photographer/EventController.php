@@ -242,7 +242,7 @@ class EventController extends Controller
         $result = $event_closure_service->close($event);
 
         return redirect()->route('events.show', $event)->with('status', sprintf(
-            'Evento encerrado. %d foto(s) não vendida(s) apagada(s), %d foto(s) vendida(s) mantida(s) para os pedidos.',
+            'Evento encerrado. %d foto(s) não vendida(s) apagada(s), %d foto(s) mantida(s) por estarem em pedidos pagos ou em pagamento.',
             $result['photos_deleted'],
             $result['photos_kept'],
         ));

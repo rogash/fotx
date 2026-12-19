@@ -47,7 +47,7 @@
         <div class="mt-4">
             <label class="text-sm font-medium text-slate-700">Código de acesso {{ $has_minors ? '' : '(opcional)' }}</label>
             <input wire:model="access_code" type="text" maxlength="40" autocomplete="off" class="fotx-input mt-2 w-full uppercase sm:max-w-xs" placeholder="Ex.: TURMA3B-2026" />
-            <p class="mt-1 text-xs text-slate-500">Quem abrir o link precisa digitar este código para ver as fotos. Combine com a escola como entregar aos responsáveis.</p>
+            <p class="mt-1 text-xs text-slate-500">Quem abrir o link precisa digitar este código (mínimo 6 caracteres) para ver as fotos. Combine com a escola como entregar aos responsáveis.</p>
             @error('access_code') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
         </div>
     </div>

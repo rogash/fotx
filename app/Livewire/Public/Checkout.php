@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Public;
 
+use App\Models\Event;
 use App\Models\Order;
 use App\Services\CartService;
 use App\Services\Payments\PaymentGatewayManager;
@@ -28,6 +29,13 @@ class Checkout extends Component
 
         $event_id = $items->first()['event_id'];
         abort_if($items->pluck('event_id')->unique()->count() > 1, 422, 'O carrinho deve ter fotos de um único evento.');
+
+        // O carrinho fica na sessão: o evento pode ter saído do ar ou sido encerrado depois.
+        if (! Event::query()->whereKey($event_id)->where('status', 'published')->whereNull('closed_at')->exists()) {
+            $this->addError('payment', 'As vendas deste evento foram encerradas. Remova as fotos do carrinho.');
+
+            return;
+        }
         $summary = $cart_service->summary();
 
         try {

@@ -23,6 +23,9 @@ class EventClosureService
 {
     private const CHUNK_SIZE = 200;
 
+    // Pedido pendente mais novo que isso ainda pode ser pago (Pix em aberto): as fotos dele ficam.
+    private const PENDING_ORDER_GRACE_HOURS = 48;
+
     public function __construct(
         private FaceRecognitionService $face_recognition_service,
         private PhotoProcessingService $photo_processing_service,
@@ -34,6 +37,10 @@ class EventClosureService
     public function close(Event $event): array
     {
         $this->take_offline($event);
+        $pending_cutoff = now()->subHours(self::PENDING_ORDER_GRACE_HOURS);
+
+        // Pedidos abandonados não seguram as fotos para sempre.
+        $event->orders()->where('status', 'pending')->where('created_at', '<', $pending_cutoff)->update(['status' => 'cancelled']);
 
         // Chamada externa ao provedor fica fora de transação; é idempotente.
         $this->face_recognition_service->forget_event($event);
@@ -49,8 +56,17 @@ class EventClosureService
 
         $photos_deleted = 0;
 
-        $event->photos()->doesntHave('order_items')->chunkById(self::CHUNK_SIZE, function (Collection $event_photos) use ($event, &$photos_deleted, &$files_deleted): void {
-            EventPhoto::query()->whereKey($event_photos->modelKeys())->delete();
+        $deletable = fn ($query) => $query->whereDoesntHave('order_items', fn ($item_query) => $item_query->whereHas(
+            'order',
+            fn ($order_query) => $order_query->where('status', 'paid')
+                ->orWhere(fn ($pending_query) => $pending_query->where('status', 'pending')->where('created_at', '>=', $pending_cutoff)),
+        ));
+
+        $deletable($event->photos())->chunkById(self::CHUNK_SIZE, function (Collection $event_photos) use ($event, $deletable, &$photos_deleted, &$files_deleted): void {
+            // A condição se repete no DELETE: um item de pedido criado depois do SELECT segura a foto.
+            $deletable(EventPhoto::query()->whereKey($event_photos->modelKeys()))->delete();
+            $remaining_ids = EventPhoto::query()->whereKey($event_photos->modelKeys())->pluck('id')->all();
+            $event_photos = $event_photos->reject(fn (EventPhoto $event_photo): bool => in_array($event_photo->id, $remaining_ids, true));
             $photos_deleted += $event_photos->count();
             $files_deleted += $this->delete_originals($event->id, $event_photos->pluck('original_path')->all());
             $files_deleted += $this->photo_processing_service->delete_unreferenced_variants(
@@ -70,7 +86,7 @@ class EventClosureService
     private function take_offline(Event $event): void
     {
         $cover_will_be_deleted = $event->cover_photo_id !== null
-            && ! EventPhoto::query()->whereKey($event->cover_photo_id)->has('order_items')->exists();
+            && ! EventPhoto::query()->whereKey($event->cover_photo_id)->whereHas('order_items.order', fn ($query) => $query->where('status', 'paid'))->exists();
 
         $event->update([
             'status' => 'archived',

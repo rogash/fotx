@@ -75,7 +75,7 @@ class EventForm extends Component
             'public_gallery' => ['boolean'],
             'show_in_catalog' => ['boolean'],
             'has_minors' => ['boolean'],
-            'access_code' => ['nullable', 'required_if:has_minors,true', 'string', 'min:4', 'max:40', 'regex:/^[A-Za-z0-9-]+$/'],
+            'access_code' => ['nullable', 'required_if:has_minors,true', 'string', 'min:6', 'max:40', 'regex:/^[A-Za-z0-9-]+$/'],
         ], [
             'access_code.required_if' => 'Evento com menores precisa de um código de acesso.',
             'access_code.regex' => 'Use só letras, números e hífen no código de acesso.',
@@ -88,14 +88,13 @@ class EventForm extends Component
             $validated['slug'] .= '-'.Str::lower(Str::random(6));
         }
 
-        $was_face_search_enabled = $this->event?->exists ? $this->event->face_search_enabled() : false;
-
         $event = Event::query()->updateOrCreate(
             ['id' => $this->event?->id],
             [...$validated, 'user_id' => $this->event?->user_id ?? Auth::id()]
         );
 
-        if ($was_face_search_enabled && ! $event->face_search_enabled()) {
+        // Refeito a cada gravação (é idempotente): se uma tentativa anterior falhou, os rostos não ficam para trás.
+        if (! $event->face_search_enabled()) {
             $face_recognition_service->forget_event($event);
         }
 

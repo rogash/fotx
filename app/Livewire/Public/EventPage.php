@@ -5,12 +5,14 @@ namespace App\Livewire\Public;
 use App\Models\Event;
 use App\Services\EventAnalyticsService;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class EventPage extends Component
 {
     public Event $event;
 
+    #[Locked]
     public bool $is_available = false;
 
     public string $access_code = '';
@@ -50,15 +52,19 @@ class EventPage extends Component
         $this->validate(['access_code' => ['required', 'string', 'max:40']]);
 
         $key = 'event-access:'.$this->event->id.':'.sha1((string) request()->ip());
+        // Teto por evento, além do por IP: trocar de IP (IPv6, rede móvel) não dá tentativas infinitas.
+        $event_key = 'event-access:'.$this->event->id;
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            $this->addError('access_code', 'Muitas tentativas. Tente novamente em '.RateLimiter::availableIn($key).' segundos.');
+        if (RateLimiter::tooManyAttempts($key, 5) || RateLimiter::tooManyAttempts($event_key, 50)) {
+            $seconds = max(RateLimiter::availableIn($key), RateLimiter::availableIn($event_key));
+            $this->addError('access_code', "Muitas tentativas. Tente novamente em {$seconds} segundos.");
 
             return;
         }
 
         if (! $this->event->unlock_with($this->access_code)) {
             RateLimiter::hit($key, 10 * 60);
+            RateLimiter::hit($event_key, 60 * 60);
             $this->addError('access_code', 'Código incorreto. Confira o código que você recebeu da escola ou do fotógrafo.');
 
             return;

@@ -187,7 +187,7 @@ class PhotoVariantsTest extends TestCase
         $this->artisan('fotx:repair-photo-variants', ['event' => (string) $event->id])
             ->expectsOutputToContain('Fotos regeradas: 1')
             ->expectsOutputToContain('Arquivos antigos removidos: 0')
-            ->expectsOutputToContain('tiradas do ar (status failed): 1')
+            ->expectsOutputToContain('Fotos com falha: 1')
             ->assertFailed();
 
         $this->assertSame('ready', $first->fresh()->status);

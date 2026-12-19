@@ -32,7 +32,7 @@ class PhotoDetail extends Component
 
     public function hydrate(): void
     {
-        abort_unless($this->event->is_unlocked_for_session(), 403);
+        abort_unless($this->event->status === 'published' && $this->event->is_unlocked_for_session(), 403);
     }
 
     public function add_to_cart(CartService $cart_service): void

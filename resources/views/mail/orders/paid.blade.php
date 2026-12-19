@@ -1,7 +1,7 @@
 <x-mail::message>
 # Pagamento confirmado
 
-Olá{{ $order->buyer_name ? ', '.$order->buyer_name : '' }}! Suas fotos do evento **{{ $event_name }}** já estão liberadas para download.
+Olá! Suas fotos do evento **{{ $event_name }}** já estão liberadas para download.
 
 - **Pedido:** {{ $public_id }}
 - **Fotos:** {{ $photos_count }}

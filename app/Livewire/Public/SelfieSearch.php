@@ -41,7 +41,7 @@ class SelfieSearch extends Component
 
     public function mount(): void
     {
-        abort_unless($this->event->is_unlocked_for_session(), 403);
+        abort_unless($this->event->status === 'published' && $this->event->is_unlocked_for_session(), 403);
 
         if (! $this->event->face_search_enabled()) {
             $this->search_mode = 'text';
@@ -51,7 +51,7 @@ class SelfieSearch extends Component
     // Cada ação do Livewire é uma nova requisição: o código de acesso é conferido em todas.
     public function hydrate(): void
     {
-        abort_unless($this->event->is_unlocked_for_session(), 403);
+        abort_unless($this->event->status === 'published' && $this->event->is_unlocked_for_session(), 403);
     }
 
     public function search(FaceRecognitionService $face_recognition_service): void
@@ -188,7 +188,8 @@ class SelfieSearch extends Component
 
     private function too_many_text_searches(): bool
     {
-        $key = 'text-search:'.$this->event->id.':'.sha1((string) request()->ip().'|'.session()->getId());
+        // Sem a sessão na chave: descartar o cookie não zera o limite.
+        $key = 'text-search:'.$this->event->id.':'.sha1((string) request()->ip());
 
         if (RateLimiter::tooManyAttempts($key, 20)) {
             $this->addError('participant_query', 'Muitas buscas em sequência. Tente novamente em '.RateLimiter::availableIn($key).' segundos.');

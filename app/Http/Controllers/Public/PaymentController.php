@@ -13,6 +13,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class PaymentController extends Controller
 {
@@ -89,8 +90,14 @@ class PaymentController extends Controller
         });
 
         // Fora da transação e só na primeira confirmação: webhook repetido não reenvia.
+        // O pagamento já foi confirmado: falha ao enfileirar o e-mail não pode virar erro 500
+        // (o Mercado Pago reenviaria e o pedido, já pago, nunca dispararia o e-mail).
         if ($newly_paid_order) {
-            Mail::to($newly_paid_order->buyer_email)->queue(new OrderPaidMail($newly_paid_order));
+            try {
+                Mail::to($newly_paid_order->buyer_email)->queue(new OrderPaidMail($newly_paid_order));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
     }
 

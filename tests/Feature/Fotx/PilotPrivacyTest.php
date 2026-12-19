@@ -18,6 +18,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -295,6 +296,29 @@ class PilotPrivacyTest extends TestCase
 
         $event->update(['status' => 'published']);
         $this->assertSame('archived', $event->fresh()->status);
+    }
+
+    public function test_event_page_availability_cannot_be_forced_by_the_client(): void
+    {
+        $event = Event::factory()->create(['status' => 'draft']);
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+
+        Livewire::test(EventPage::class, ['slug' => $event->slug])->set('is_available', true);
+    }
+
+    public function test_search_of_unpublished_event_is_forbidden(): void
+    {
+        $event = Event::factory()->create(['status' => 'archived']);
+
+        Livewire::test(SelfieSearch::class, ['event' => $event])->assertForbidden();
+    }
+
+    public function test_event_with_minors_cannot_be_saved_without_code(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        Event::factory()->create(['has_minors' => true, 'access_code' => null]);
     }
 
     private function protected_event(): Event

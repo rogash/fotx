@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use InvalidArgumentException;
 
 #[Fillable(['user_id', 'name', 'slug', 'event_date', 'location', 'description', 'price_per_photo', 'status', 'public_gallery', 'show_in_catalog', 'has_minors', 'access_code', 'closed_at', 'cover_photo_id'])]
 class Event extends Model
@@ -22,6 +23,10 @@ class Event extends Model
         // seja qual for o caminho que salvou o evento.
         static::saving(function (Event $event): void {
             if ($event->has_minors) {
+                if (blank($event->access_code)) {
+                    throw new InvalidArgumentException('Evento com menores precisa de código de acesso.');
+                }
+
                 $event->show_in_catalog = false;
                 $event->public_gallery = false;
             }
