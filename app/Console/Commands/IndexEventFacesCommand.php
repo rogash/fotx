@@ -26,6 +26,12 @@ class IndexEventFacesCommand extends Command
             return self::FAILURE;
         }
 
+        if (! $event->face_search_enabled()) {
+            $this->error('Busca facial desligada neste evento (evento com menores).');
+
+            return self::FAILURE;
+        }
+
         $total = 0;
 
         $event->ready_photos()->chunkById(200, function ($event_photos) use (&$total): void {

@@ -28,7 +28,10 @@ class PhotoProcessingService
         // Fora do try: falha na limpeza ou na indexação facial não deve marcar a foto processada como falha.
         if ($event_photo->status === 'ready') {
             $this->delete_unreferenced_variants($event_photo->event_id, $previous_paths);
-            IndexPhotoFacesJob::dispatch($event_photo);
+
+            if ($event_photo->event->face_search_enabled()) {
+                IndexPhotoFacesJob::dispatch($event_photo);
+            }
         }
 
         return $event_photo->fresh();
@@ -56,7 +59,7 @@ class PhotoProcessingService
             $thumbnail_temp_path = $this->temporary_file('fotx_thumb_');
             $watermarked_temp_path = $this->temporary_file('fotx_watermarked_');
 
-            $this->make_thumbnail($source_path, $thumbnail_temp_path, $event_photo->mime_type);
+            $this->make_thumbnail($source_path, $thumbnail_temp_path, $event_photo);
             $this->make_watermark($source_path, $watermarked_temp_path, $event_photo);
 
             // Com 'throw' => false (padrão do S3), o put devolve false em vez de lançar.
@@ -133,9 +136,10 @@ class PhotoProcessingService
         return "events/{$event_photo->event_id}/{$folder}/{$event_photo->public_id}.jpg";
     }
 
-    private function make_thumbnail(string $source_path, string $target_path, string $mime_type): void
+    // A miniatura também é pública (galeria, resultados de busca): leva a mesma marca d'água.
+    private function make_thumbnail(string $source_path, string $target_path, EventPhoto $event_photo): void
     {
-        $image = $this->open_image($source_path, $mime_type);
+        $image = $this->open_image($source_path, $event_photo->mime_type);
         $source_width = imagesx($image);
         $source_height = imagesy($image);
         $thumb_width = 420;
@@ -143,6 +147,7 @@ class PhotoProcessingService
         $thumbnail = imagecreatetruecolor($thumb_width, $thumb_height);
 
         imagecopyresampled($thumbnail, $image, 0, 0, 0, 0, $thumb_width, $thumb_height, $source_width, $source_height);
+        $this->apply_tiled_watermark($thumbnail, $event_photo);
         imagejpeg($thumbnail, $target_path, 84);
     }
 

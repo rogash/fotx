@@ -138,6 +138,7 @@ class FaceRecognitionService
     public function forget_event(Event $event): void
     {
         $this->face_recognition_manager->driver()->delete_event($event);
+        PhotoFace::query()->where('event_id', $event->id)->delete();
     }
 
     /**

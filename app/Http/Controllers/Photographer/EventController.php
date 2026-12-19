@@ -7,6 +7,7 @@ use App\Models\Event;
 use App\Models\EventMember;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\EventClosureService;
 use App\Services\EventQrCodeService;
 use App\Services\FaceRecognitionService;
 use Illuminate\Contracts\View\View;
@@ -175,6 +176,11 @@ class EventController extends Controller
     {
         $this->authorize('update', $event);
 
+        // Encerrado já teve as fotos não vendidas apagadas: não volta ao ar.
+        if ($event->closed_at) {
+            return back()->with('status', 'Evento encerrado não pode ser publicado novamente.');
+        }
+
         $event->update(['status' => $event->status === 'published' ? 'draft' : 'published']);
 
         return back()->with('status', 'Status do evento atualizado.');
@@ -227,6 +233,19 @@ class EventController extends Controller
         $event->update(['status' => 'archived']);
 
         return redirect()->route('events.show', $event)->with('status', 'Evento arquivado. Ele não aparece mais para clientes.');
+    }
+
+    public function close(Event $event, EventClosureService $event_closure_service): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $result = $event_closure_service->close($event);
+
+        return redirect()->route('events.show', $event)->with('status', sprintf(
+            'Evento encerrado. %d foto(s) não vendida(s) apagada(s), %d foto(s) mantida(s) por estarem em pedidos pagos ou em pagamento.',
+            $result['photos_deleted'],
+            $result['photos_kept'],
+        ));
     }
 
     public function destroy(Event $event, FaceRecognitionService $face_recognition_service): RedirectResponse

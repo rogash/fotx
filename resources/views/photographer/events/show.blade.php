@@ -193,18 +193,26 @@
                     <h2 class="text-lg font-semibold text-slate-950">Publicação</h2>
                     <p class="mt-2 text-sm text-slate-500">Controle quando o evento aparece para clientes e proteja o histórico de vendas.</p>
                     @can('update', $event)
-                        <div class="mt-6 flex flex-wrap gap-3">
-                            <form method="POST" action="{{ route('events.publish', $event) }}">
-                                @csrf
-                                <button class="rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white">{{ $event->status === 'published' ? 'Despublicar evento' : 'Publicar evento' }}</button>
-                            </form>
-                            @if ($event->status !== 'archived')
-                                <form method="POST" action="{{ route('events.archive', $event) }}">
+                        @if ($event->closed_at)
+                            <p class="mt-6 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600">Encerrado em {{ $event->closed_at->format('d/m/Y') }}. As fotos não vendidas, rostos e selfies foram apagados; os pedidos continuam com acesso às fotos compradas.</p>
+                        @else
+                            <div class="mt-6 flex flex-wrap gap-3">
+                                <form method="POST" action="{{ route('events.publish', $event) }}">
                                     @csrf
-                                    <button class="rounded-2xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700">Arquivar evento</button>
+                                    <button class="rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white">{{ $event->status === 'published' ? 'Despublicar evento' : 'Publicar evento' }}</button>
                                 </form>
-                            @endif
-                        </div>
+                                @if ($event->status !== 'archived')
+                                    <form method="POST" action="{{ route('events.archive', $event) }}">
+                                        @csrf
+                                        <button class="rounded-2xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700">Arquivar evento</button>
+                                    </form>
+                                @endif
+                                <form method="POST" action="{{ route('events.close', $event) }}" onsubmit="return confirm('Encerrar o evento? Ele sai do ar e as fotos não vendidas, os rostos reconhecidos e as selfies de busca são apagados. As fotos vendidas e os pedidos são mantidos. Esta ação não pode ser desfeita.');">
+                                    @csrf
+                                    <button class="rounded-2xl border border-red-300 px-5 py-3 text-sm font-semibold text-red-700">Encerrar evento</button>
+                                </form>
+                            </div>
+                        @endif
                     @else
                         <p class="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600">Você faz parte da equipe deste evento, mas a publicação fica com o dono.</p>
                     @endcan

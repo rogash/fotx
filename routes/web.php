@@ -34,6 +34,7 @@ Route::middleware(['auth', 'verified', 'role:admin,photographer'])->group(functi
     Route::delete('events/{event}/members/{member}', [EventController::class, 'remove_member'])->name('events.members.destroy');
     Route::post('events/{event}/publish', [EventController::class, 'publish'])->name('events.publish');
     Route::post('events/{event}/archive', [EventController::class, 'archive'])->name('events.archive');
+    Route::post('events/{event}/close', [EventController::class, 'close'])->name('events.close');
     Route::delete('events/{event}', [EventController::class, 'destroy'])->name('events.destroy');
 });
 
@@ -52,12 +53,16 @@ Route::view('profile', 'profile')
 
 Route::get('/eventos', EventCatalog::class)->name('public.events.index');
 Route::get('/encontrar-fotos', CatalogSelfieSearch::class)->name('public.catalog.search');
-Route::get('/e/{slug}', EventPage::class)->name('public.events.show');
-Route::get('/e/{slug}/search', EventPage::class)->name('public.events.search');
-Route::get('/e/{slug}/photos/{event_photo}', PhotoDetail::class)->name('public.photos.show');
+Route::middleware('throttle:120,1')->group(function (): void {
+    Route::get('/e/{slug}', EventPage::class)->name('public.events.show');
+    Route::get('/e/{slug}/search', EventPage::class)->name('public.events.search');
+    Route::get('/e/{slug}/photos/{event_photo}', PhotoDetail::class)->name('public.photos.show');
+});
 Route::get('/track/events/{slug}/whatsapp', [TrackingController::class, 'whatsapp'])->name('tracking.events.whatsapp');
-Route::get('/media/photos/{event_photo}/thumbnail', [MediaController::class, 'thumbnail'])->name('media.photos.thumbnail');
-Route::get('/media/photos/{event_photo}/watermarked', [MediaController::class, 'watermarked'])->name('media.photos.watermarked');
+Route::middleware('throttle:300,1')->group(function (): void {
+    Route::get('/media/photos/{event_photo}/thumbnail', [MediaController::class, 'thumbnail'])->name('media.photos.thumbnail');
+    Route::get('/media/photos/{event_photo}/watermarked', [MediaController::class, 'watermarked'])->name('media.photos.watermarked');
+});
 Route::redirect('/cart', '/checkout')->name('cart.show');
 Route::get('/checkout', Checkout::class)->name('checkout.show');
 Route::post('/payments/mock/{order}/{download_token}/approve', [PaymentController::class, 'approve_mock'])->name('payments.mock.approve');

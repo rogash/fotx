@@ -9,7 +9,7 @@
             @foreach ($order->items as $item)
                 <li class="overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-slate-200/80">
                     <div class="aspect-[4/3] bg-slate-100">
-                        <img src="{{ route('media.photos.thumbnail', $item->event_photo) }}" loading="lazy" class="h-full w-full object-contain" alt="Foto comprada">
+                        <img src="{{ URL::temporarySignedRoute('media.photos.thumbnail', now()->addHours(2), $item->event_photo) }}" loading="lazy" class="h-full w-full object-contain" alt="Foto comprada">
                     </div>
                     <div class="p-2">
                         <a href="{{ $download_links[$item->event_photo_id] }}" class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-sm font-bold text-slate-950 transition hover:bg-emerald-400">

@@ -45,6 +45,7 @@ class EventPhotoUploader extends Component
     public function upload_photos(PhotoProcessingService $photo_processing_service): void
     {
         $this->authorize('uploadPhotos', $this->event);
+        abort_if($this->event->closed_at, 403, 'Evento encerrado não recebe novas fotos.');
         $this->validate();
 
         $upload_items = collect($this->photos)->map(function ($photo): array {
@@ -127,6 +128,7 @@ class EventPhotoUploader extends Component
     public function reprocess_photo(int $event_photo_id, PhotoProcessingService $photo_processing_service): void
     {
         $this->authorize('editPhotos', $this->event);
+        abort_if($this->event->closed_at, 403, 'Evento encerrado não reprocessa fotos.');
 
         $event_photo = $this->event->photos()->findOrFail($event_photo_id);
         $photo_processing_service->process($event_photo);
@@ -137,6 +139,7 @@ class EventPhotoUploader extends Component
     public function process_pending_photos(PhotoProcessingService $photo_processing_service): void
     {
         $this->authorize('editPhotos', $this->event);
+        abort_if($this->event->closed_at, 403, 'Evento encerrado não reprocessa fotos.');
 
         $pending_photos = $this->event->photos()
             ->whereIn('status', ['uploaded', 'failed'])

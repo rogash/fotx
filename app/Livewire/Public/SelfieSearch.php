@@ -39,8 +39,25 @@ class SelfieSearch extends Component
 
     public string $search_mode = 'selfie';
 
+    public function mount(): void
+    {
+        abort_unless($this->event->status === 'published' && $this->event->is_unlocked_for_session(), 403);
+
+        if (! $this->event->face_search_enabled()) {
+            $this->search_mode = 'text';
+        }
+    }
+
+    // Cada ação do Livewire é uma nova requisição: o código de acesso é conferido em todas.
+    public function hydrate(): void
+    {
+        abort_unless($this->event->status === 'published' && $this->event->is_unlocked_for_session(), 403);
+    }
+
     public function search(FaceRecognitionService $face_recognition_service): void
     {
+        abort_unless($this->event->face_search_enabled(), 403);
+
         $this->validate();
 
         if ($this->too_many_search_attempts()) {
@@ -102,19 +119,26 @@ class SelfieSearch extends Component
     public function search_by_text(): void
     {
         $validated = $this->validate([
-            'participant_query' => ['required', 'string', 'min:2', 'max:120'],
+            'participant_query' => ['required', 'string', 'min:3', 'max:120'],
+        ], [
+            'participant_query.min' => 'Digite pelo menos 3 caracteres.',
         ]);
+
+        if ($this->too_many_text_searches()) {
+            return;
+        }
 
         $term = trim((string) $validated['participant_query']);
         $like_term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $term).'%';
         $normalized_term = mb_strtolower($term);
 
+        // Número só por igualdade e sem o nome do arquivo: um trecho como "IMG" ou "1"
+        // listava a galeria inteira, mesmo com a galeria aberta desligada.
         $photos = $this->event->ready_photos()
-            ->where(function ($query) use ($like_term): void {
+            ->where(function ($query) use ($like_term, $normalized_term): void {
                 $query
-                    ->where('participant_code', 'like', $like_term)
-                    ->orWhere('search_keywords', 'like', $like_term)
-                    ->orWhere('filename', 'like', $like_term);
+                    ->whereRaw('lower(participant_code) = ?', [$normalized_term])
+                    ->orWhere('search_keywords', 'like', $like_term);
             })
             ->limit(24)
             ->get();
@@ -140,10 +164,8 @@ class SelfieSearch extends Component
             event: $this->event,
             type: 'text_search',
             source: 'public_event',
-            metadata: [
-                'query' => $term,
-                'results_count' => count($this->results),
-            ],
+            // O termo pode ser o nome de uma criança: não é guardado.
+            metadata: ['results_count' => count($this->results)],
         );
     }
 
@@ -164,13 +186,31 @@ class SelfieSearch extends Component
         return false;
     }
 
+    private function too_many_text_searches(): bool
+    {
+        // Sem a sessão na chave: descartar o cookie não zera o limite.
+        $key = 'text-search:'.$this->event->id.':'.sha1((string) request()->ip());
+
+        if (RateLimiter::tooManyAttempts($key, 20)) {
+            $this->addError('participant_query', 'Muitas buscas em sequência. Tente novamente em '.RateLimiter::availableIn($key).' segundos.');
+
+            return true;
+        }
+
+        RateLimiter::hit($key, 10 * 60);
+
+        return false;
+    }
+
     public function add_to_cart(string $event_photo_public_id, CartService $cart_service): void
     {
         $event_photo = EventPhoto::query()
             ->with('event')
             ->where('event_id', $this->event->id)
             ->where('public_id', $event_photo_public_id)
+            ->where('status', 'ready')
             ->firstOrFail();
+
         if (! $cart_service->add_photo($event_photo)) {
             $this->addError('cart', $cart_service->other_event_message());
 
@@ -189,7 +229,7 @@ class SelfieSearch extends Component
 
     public function set_search_mode(string $search_mode): void
     {
-        $this->search_mode = $search_mode === 'text' ? 'text' : 'selfie';
+        $this->search_mode = $search_mode === 'selfie' && $this->event->face_search_enabled() ? 'selfie' : 'text';
         $this->resetErrorBag();
     }
 
